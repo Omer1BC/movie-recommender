@@ -1,0 +1,7 @@
+tensorflow
+tensorflow-recommenders
+tensorflow-datasets
+tf-keras
+importlib_resources
+scikit-learn
+matplotlib
