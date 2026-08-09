@@ -63,8 +63,9 @@ class Ranker(tfrs.models.Model):
     def call(self,examples: Dict[Text,tf.Tensor]):
         hist_embed = self.history_embeds(examples["history"])
         impr_embed = self.impression_embeds(examples["impression"])
+        dot = tf.reduce_sum(hist_embed * impr_embed, axis=1, keepdims=True)
         probability = self.mlp(
-            tf.concat([hist_embed,impr_embed],axis=1)
+            tf.concat([hist_embed,impr_embed,dot],axis=1)
         )
         return hist_embed,impr_embed,probability
     def compute_loss(self,examples,training=False):
@@ -97,7 +98,7 @@ callbacks = [
         "checkpoints/epoch{epoch:02d}", save_weights_only=True),
 ]
 
-model.fit(train, epochs=15, validation_data=dev, callbacks=callbacks)
+model.fit(train, epochs=25, validation_data=dev, callbacks=callbacks)
 
 
 ids, labels, scores = [], [],[]
@@ -112,8 +113,12 @@ for batch in dev:
 df = pd.DataFrame({
     "impression_id": np.concatenate(ids),
     "label": np.concatenate(labels),
-    "scores": np.concatenate(scores)
+    "score": np.concatenate(scores)
 })
+
+single_class_slates = (df.groupby("impression_id")["label"].nunique() < 2).sum()
+print("slates with only one label class (AUC undefined, skipped):", single_class_slates)
+df = df[df.groupby("impression_id")["label"].transform("nunique") == 2]
 
 from sklearn.metrics import roc_auc_score
 
@@ -121,15 +126,17 @@ def slate_auc(group):
     return roc_auc_score(group["label"],group["score"])
 
 per_slate_auc = df.groupby("impression_id").apply(slate_auc)
-mean = per_slate_auc.mean()
+mean_auc = per_slate_auc.mean()
+print("within-slate AUC:", mean_auc)
 
 
 def slate_mrr(group):
     ranked = group.sort_values("score", ascending=False).reset_index(drop=True)
-    clicked_ranks = ranked.index[ranked["label"] == 1] + 1  
+    clicked_ranks = ranked.index[ranked["label"] == 1] + 1
     return (1.0 / clicked_ranks).mean()
 
 mrr = df.groupby("impression_id").apply(slate_mrr).mean()
+print("within-slate MRR:", mrr)
 
 
 
